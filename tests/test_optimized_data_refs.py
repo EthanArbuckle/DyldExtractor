@@ -385,6 +385,85 @@ class OptimizedDataReferenceTests(unittest.TestCase):
 		self.assertEqual(rewritten, set())
 		self.assertEqual(writer.writes, [])
 
+	def test_callee_saved_page_base_preserves_offsets_for_outlined_consumers(self):
+		for register in (19, 23, 28):
+			with self.subTest(register=register):
+				text = _words(
+					_adrp(0x1000, 0x8000, register),
+					_ldr(20, register, 0x18),
+					0xD65F03C0,
+				)
+				writer = _Bytes({})
+				fixer = self._fixer(
+					_Bytes({}),
+					{0x8018: 0x5000},
+					{0x5000: [b"_first"]},
+				)
+
+				rewritten = fixer._rewriteOptimizedDataRefsToExistingPointers(
+					{
+						0x8000: (
+							[0x1000],
+							{0x18},
+							{0x1000: {0x1004: 0x18}},
+						)
+					},
+					{b"_first": [0x3008]},
+					{b"_first": 3},
+					0x1000,
+					0x200,
+					writer,
+					text,
+				)
+
+				self.assertEqual(rewritten, set())
+				self.assertEqual(writer.writes, [])
+
+	def test_call_clobbered_page_bases_remain_eligible_for_retargeting(self):
+		for register in (8, 16, 18):
+			with self.subTest(register=register):
+				text = _words(
+					_adrp(0x1000, 0x8000, register),
+					_ldr(9, register, 0x18),
+					0xD65F03C0,
+				)
+				writer = _Bytes({})
+				fixer = self._fixer(
+					_Bytes({}),
+					{0x8018: 0x5000},
+					{0x5000: [b"_first"]},
+				)
+
+				rewritten = fixer._rewriteOptimizedDataRefsToExistingPointers(
+					{
+						0x8000: (
+							[0x1000],
+							{0x18},
+							{0x1000: {0x1004: 0x18}},
+						)
+					},
+					{b"_first": [0x3008]},
+					{b"_first": 3},
+					0x1000,
+					0x200,
+					writer,
+					text,
+				)
+
+				self.assertEqual(rewritten, {0x1000})
+				patched = {
+					offset: struct.unpack("<I", value)[0]
+					for offset, value in writer.writes
+				}
+				self.assertEqual(
+					patched[0x200],
+					_adrp(0x1000, 0x3000, register),
+				)
+				self.assertEqual(
+					patched[0x204],
+					_ldr(9, register, 0x8),
+				)
+
 
 if __name__ == "__main__":
 	unittest.main()

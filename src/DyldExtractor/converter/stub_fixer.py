@@ -2589,6 +2589,18 @@ class _StubFixer(object):
 		rewritten = set()
 		for sourcePage, (_addresses, _slots, usesByAdrp) in pointerPages.items():
 			for adrpAddress, uses in usesByAdrp.items():
+				adrp = words[adrpAddress]
+				baseRegister = adrp & 0x1F
+				# Machine-outlined helpers may deliberately carry a pointer-page
+				# base back to their caller in a callee-saved register.  Uses in
+				# that caller are outside this function-bounded proof and retain
+				# their original page offsets.  Retargeting the ADRP to an existing
+				# GOT page and rewriting only the visible loads would therefore
+				# silently redirect those hidden consumers.  Keep such pages on the
+				# offset-preserving localization path.  Call-clobbered bases cannot
+				# escape a conforming call boundary this way and remain eligible.
+				if 19 <= baseRegister <= 28:
+					continue
 				pointerChoices = {}
 				commonPages = None
 				for loadAddress, sourceOffset in uses.items():
@@ -2623,7 +2635,6 @@ class _StubFixer(object):
 					)
 					for loadAddress, choices in pointerChoices.items()
 				}
-				adrp = words[adrpAddress]
 				deltaPages = (targetPage - (adrpAddress & ~0xFFF)) >> 12
 				newAdrp = (
 					0x90000000
