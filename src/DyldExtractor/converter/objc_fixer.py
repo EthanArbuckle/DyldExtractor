@@ -1229,15 +1229,8 @@ class _ObjCFixer(object):
 		methodListDef = self._slider.slideStruct(methodListAddr, objc_method_list_t)
 
 		usesRelativeMethods = methodListDef.usesRelativeMethods()
+		usesRelativeTypeStrings = methodListDef.usesRelativeTypeStrings()
 		entsize = methodListDef.getEntsize()
-
-		# Remove RELATIVE_METHODS_SELECTORS_ARE_DIRECT_FLAG Flag
-		if usesRelativeMethods:
-			methodListDef.entsizeAndFlags = (
-				methodListDef.entsizeAndFlags
-				& ~objc_method_list_t.RELATIVE_METHODS_SELECTORS_ARE_DIRECT_FLAG
-			)
-			pass
 
 		# check if size is correct
 		if methodListDef.count != 0:
@@ -1281,14 +1274,29 @@ class _ObjCFixer(object):
 					pass
 
 				if methodDef.types:
-					typesAddr = methodAddr + 4 + methodDef.types
-					newTypesAddr = self._processString(typesAddr)
-					if newTypesAddr is None:
+					if (
+						usesRelativeTypeStrings
+						and self._optMethodNamesAddr is None
+					):
+						self._logger.error(
+							"Relative Objective-C method types have no shared "
+							"string base"
+						)
 						self._missingMethodTypeStringCount += 1
 						methodDef.types = 0
 					else:
-						methodDef.types = newTypesAddr - (methodAddr + 4)
-						relativeFixups.append((methodOff + 4, newTypesAddr))
+						typesAddr = methodListDef.resolveRelativeTypeAddress(
+							methodAddr,
+							methodDef.types,
+							self._optMethodNamesAddr,
+						)
+						newTypesAddr = self._processString(typesAddr)
+						if newTypesAddr is None:
+							self._missingMethodTypeStringCount += 1
+							methodDef.types = 0
+						else:
+							methodDef.types = newTypesAddr - (methodAddr + 4)
+							relativeFixups.append((methodOff + 4, newTypesAddr))
 					pass
 
 				if noImp:
@@ -1315,6 +1323,16 @@ class _ObjCFixer(object):
 
 				methodListData.extend(methodDef)
 				pass
+			pass
+
+		# Extracted relative records use field-relative selector and type offsets.
+		if usesRelativeMethods:
+			struct.pack_into(
+				"<I",
+				methodListData,
+				0,
+				methodListDef.getExtractedEntsizeAndFlags(),
+			)
 			pass
 
 		# add or update data

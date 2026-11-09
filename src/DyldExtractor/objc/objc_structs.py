@@ -76,6 +76,7 @@ class objc_method_list_t(Structure):
 
 	SIZE = 8
 
+	RELATIVE_METHODS_TYPES_ARE_RELATIVE_FLAG = 0x20000000
 	RELATIVE_METHODS_SELECTORS_ARE_DIRECT_FLAG = 0x40000000
 	RELATIVE_METHOD_FLAG = 0x80000000
 	METHOD_LIST_FLAGS_MASK = 0xFFFF0000
@@ -90,6 +91,29 @@ class objc_method_list_t(Structure):
 
 	def usesRelativeMethods(self):
 		return self.entsizeAndFlags & self.METHOD_LIST_FLAGS_MASK != 0
+
+	def usesRelativeTypeStrings(self):
+		return bool(
+			self.entsizeAndFlags
+			& self.RELATIVE_METHODS_TYPES_ARE_RELATIVE_FLAG
+		)
+
+	def resolveRelativeTypeAddress(
+		self,
+		methodAddr: int,
+		typesOffset: int,
+		relativeStringBase: int,
+	):
+		if self.usesRelativeTypeStrings():
+			return relativeStringBase + typesOffset
+		return methodAddr + 4 + typesOffset
+
+	def getExtractedEntsizeAndFlags(self):
+		return (
+			self.entsizeAndFlags
+			& ~self.RELATIVE_METHODS_SELECTORS_ARE_DIRECT_FLAG
+			& ~self.RELATIVE_METHODS_TYPES_ARE_RELATIVE_FLAG
+		)
 
 	def getEntsize(self):
 		return self.entsizeAndFlags & ~3 & ~self.METHOD_LIST_FLAGS_MASK
